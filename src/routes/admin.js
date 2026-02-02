@@ -9,24 +9,6 @@ const router = express.Router();
 
 
 
-// GET /api/admin/orders/:id/items
-router.get("/orders/:id/items", async (req, res, next) => {
-  try {
-    const { id } = req.params;
-    const [rows] = await pool.query(
-      `SELECT 
-        od.id_order_detail, od.quantity, od.unit_price, od.line_amount,
-        p.name as product_name, p.image_url
-       FROM order_details od
-       JOIN products p ON od.id_product_fk = p.id_product
-       WHERE od.id_order_fk = ?`,
-      [id]
-    );
-    res.json(rows);
-  } catch (e) {
-    next(e);
-  }
-});
 
 // Login admin
 router.post("/auth/login", async (req, res, next) => {
@@ -54,46 +36,94 @@ router.post("/auth/login", async (req, res, next) => {
   } catch (e) { next(e); }
 });
 
-// GET /api/admin/orders
-router.get("/orders", async (req, res, next) => {
+
+// --- CRUD DE EVENTOS (ADMIN) ---
+
+// Crear evento
+router.post("/eventos", requireAuth, async (req, res, next) => {
   try {
-    // Unimos con anonymous_order_details para obtener los datos de envío
-    // y con users por si es un usuario registrado
-    const [rows] = await pool.query(
-      `SELECT 
-        o.*, 
-        aod.customer_name, aod.customer_phone, aod.customer_address, aod.customer_email,
-        u.username as registered_username
-       FROM orders o
-       LEFT JOIN anonymous_order_details aod ON o.id_anonymous_order_details_fk = aod.id_anonymous_order_detail
-       LEFT JOIN users u ON o.id_user_fk = u.id_user
-       WHERE o.is_active = 1
-       ORDER BY o.id_order DESC LIMIT 100`
+    const { titulo, lugar, tematica, horario, sitiosDisponibles, material, orador, imagen_url } = req.body;
+    const [result] = await pool.execute(
+      `INSERT INTO eventos (titulo, lugar, tematica, horario, sitiosDisponibles, material, orador, imagen_url) 
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      [titulo, lugar, tematica, horario, sitiosDisponibles, material, orador, imagen_url]
     );
-    res.json(rows);
+    res.status(201).json({ id: result.insertId, message: "Evento creado" });
+  } catch (e) { next(e); }
+});
+
+// Cancelar evento (Admin)
+router.patch("/eventos/:id/cancelar", requireAuth, async (req, res, next) => {
+  try {
+    await pool.execute('UPDATE eventos SET estado = "cancelado" WHERE id = ?', [req.params.id]);
+    res.json({ message: "Evento cancelado exitosamente" });
+  } catch (e) { next(e); }
+});
+
+// --- INSCRIPCIONES (PÚBLICO) ---
+
+
+// Inscribirse (Sin sesión)
+router.post("/eventos/:id/inscribir", async (req, res, next) => {
+  const connection = await pool.getConnection();
+  try {
+    const { nombre, email } = req.body;
+    const eventoId = req.params.id;
+
+    await connection.beginTransaction();
+
+    // Bloquear fila para evitar sobrecupo
+    const [ev] = await connection.execute('SELECT sitiosDisponibles, estado FROM eventos WHERE id = ? FOR UPDATE', [eventoId]);
+
+    if (!ev.length || ev[0].estado !== 'activo') throw new Error("Evento no disponible");
+    if (ev[0].sitiosDisponibles <= 0) throw new Error("No hay cupos");
+
+    await connection.execute(
+      'INSERT INTO inscripciones (evento_id, nombre_usuario, email_usuario) VALUES (?, ?, ?)',
+      [eventoId, nombre, email]
+    );
+
+    await connection.execute('UPDATE eventos SET sitiosDisponibles = sitiosDisponibles - 1 WHERE id = ?', [eventoId]);
+
+    await connection.commit();
+    res.json({ message: "Inscripción exitosa" });
   } catch (e) {
-    next(e);
+    await connection.rollback();
+    res.status(400).json({ message: e.message });
+  } finally {
+    connection.release();
   }
 });
 
-// Cambiar estado + fecha prometida
-router.patch("/orders/:id/status", requireAuth, async (req, res, next) => {
+// Cancelar Inscripción (Regla de las 24 horas)
+router.delete("/inscripciones/:id", async (req, res, next) => {
   try {
-    const id = Number(req.params.id);
-    const { status, expected_delivery_date } = req.body || {};
-
-    const allowed = new Set(["PENDING", "CONFIRMED", "PREPARING", "READY", "OUT_FOR_DELIVERY", "DELIVERED", "CANCELLED"]);
-    if (!allowed.has(status)) return res.status(400).json({ message: "Estado inválido" });
-
-    await pool.execute(
-      `UPDATE orders
-       SET status = ?, expected_delivery_date = ?, updated_at = CURRENT_TIMESTAMP
-       WHERE id_order = ?`,
-      [status, expected_delivery_date || null, id]
+    const [ins] = await pool.execute(
+      `SELECT i.*, e.horario 
+       FROM inscripciones i 
+       JOIN eventos e ON i.evento_id = e.id 
+       WHERE i.id = ?`, [req.params.id]
     );
 
-    res.json({ ok: true });
+    if (!ins.length) return res.status(404).json({ message: "Inscripción no encontrada" });
+
+    const fechaEvento = new Date(ins[0].horario);
+    const ahora = new Date();
+    const diferenciaHoras = (fechaEvento - ahora) / (1000 * 60 * 60);
+
+    if (diferenciaHoras < 24) {
+      return res.status(400).json({
+        message: "No puedes cancelar, faltan menos de 24 horas para el evento."
+      });
+    }
+
+    // Devolver el cupo al cancelar
+    await pool.execute('UPDATE eventos SET sitiosDisponibles = sitiosDisponibles + 1 WHERE id = ?', [ins[0].evento_id]);
+    await pool.execute('DELETE FROM inscripciones WHERE id = ?', [req.params.id]);
+
+    res.json({ message: "Inscripción cancelada y cupo liberado" });
   } catch (e) { next(e); }
 });
+
 
 module.exports = router;

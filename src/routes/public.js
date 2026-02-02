@@ -100,5 +100,12 @@ router.delete("/products/:id", async (req, res, next) => {
 });
 
 
+router.get("/eventos", async (req, res, next) => {
+  try {
+    const [rows] = await pool.execute('SELECT * FROM event WHERE status = "activo" AND sites_availables > 0');
+    res.json(rows);
+  } catch (e) { next(e); }
+});
+
 
 module.exports = router;

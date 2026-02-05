@@ -1,82 +1,44 @@
 const nodemailer = require('nodemailer');
-const { MAIL_USER, MAIL_HOST, MAIL_PASS, MAIL_PORT } = require("../config");
+const { MAIL_USER, MAIL_HOST, MAIL_PASS } = require("../config");
 
 const transporter = nodemailer.createTransport({
   host: MAIL_HOST || "smtp.gmail.com",
-  port: 465 || 587,
+  port: 465,
   secure: true,
   auth: {
     user: MAIL_USER || "",
-    pass: MAIL_PASS || "bffm fuvl jltr yhdk",
+    pass: MAIL_PASS || "tu_pass_aqui", // Usa variables de entorno siempre
   },
-  connectionTimeout: 10000,
-  greetingTimeout: 10000,
-  socketTimeout: 10000,
 });
 
-async function sendNewOrderEmail({ to, subject, code, customer, items, total }) {
-  // Generamos las filas de la tabla de productos
-  const itemsHtml = items.map(it => `
-    <tr>
-      <td style="padding: 12px; border-bottom: 1px solid #eee;">${it.name} x${it.quantity}</td>
-      <td style="padding: 12px; border-bottom: 1px solid #eee; text-align: right;">Q.${it.line_amount}</td>
-    </tr>
-  `).join('');
-
-  // El link dinámico
-  // const orderUrl = `http://localhost:3001/api/orders/${code}`;
-  // const orderUrl = `http://localhost:5173/pedido/${code}`;
-  const orderUrl = `https://www.nutrihome.store/pedido/${code}`;
-
+async function sendEventRegistrationEmail({ to, userName, eventName, eventDate, eventLocation }) {
   const mailOptions = {
-    from: '"Mi Tienda Online" <olstertecn597@gmail.com>',
+    from: '"Sistema de Eventos" <olstertecn597@gmail.com>',
     to: to,
-    subject: subject,
+    subject: `¡Inscripción Confirmada: ${eventName}!`,
     html: `
-      <div style="font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; max-width: 600px; margin: auto; border: 1px solid #e0e0e0; border-radius: 8px; overflow: hidden;">
-        <div style="background-color: #2563eb; color: white; padding: 20px; text-align: center;">
-          <h1 style="margin: 0; font-size: 24px;">Confirmación de Pedido</h1>
-          <p style="margin: 5px 0 0; opacity: 0.9;">Código: ${code}</p>
+      <div style="font-family: Arial, sans-serif; max-width: 600px; margin: auto; border: 1px solid #eee; border-radius: 10px; overflow: hidden;">
+        <div style="background-color: #6B46C1; color: white; padding: 20px; text-align: center;">
+          <h1 style="margin: 0;">¡Ya tienes tu lugar!</h1>
+          <p style="opacity: 0.9;">Tu inscripción se ha realizado con éxito</p>
         </div>
         
-        <div style="padding: 20px; color: #333;">
-          <p style="font-size: 16px;">Hola <strong>${customer.name}</strong>,</p>
-          <p>Gracias por tu compra. Aquí tienes los detalles de tu pedido:</p>
+        <div style="padding: 30px; color: #333;">
+          <p>Hola <strong>${userName}</strong>,</p>
+          <p>Estamos emocionados de confirmarte que te has inscrito correctamente al siguiente evento:</p>
           
-          <table style="width: 100%; border-collapse: collapse; margin: 20px 0;">
-            <thead>
-              <tr style="background-color: #f8fafc;">
-                <th style="text-align: left; padding: 12px; border-bottom: 2px solid #e2e8f0;">Producto</th>
-                <th style="text-align: right; padding: 12px; border-bottom: 2px solid #e2e8f0;">Subtotal</th>
-              </tr>
-            </thead>
-            <tbody>
-              ${itemsHtml}
-            </tbody>
-            <tfoot>
-              <tr>
-                <td style="padding: 12px; font-weight: bold; font-size: 18px;">Total</td>
-                <td style="padding: 12px; text-align: right; font-weight: bold; font-size: 18px; color: #2563eb;">Q.${total}</td>
-              </tr>
-            </tfoot>
-          </table>
-
-          <div style="background-color: #f1f5f9; padding: 15px; border-radius: 6px; margin-bottom: 25px;">
-            <p style="margin: 0; font-size: 14px; color: #64748b;"><strong>Dirección de entrega:</strong></p>
-            <p style="margin: 5px 0 0; color: #334155;">${customer.address}</p>
+          <div style="background-color: #F7FAFC; border-left: 4px solid #6B46C1; padding: 20px; margin: 20px 0;">
+            <h2 style="margin: 0 0 10px 0; color: #2D3748;">${eventName}</h2>
+            <p style="margin: 5px 0;">📅 <strong>Fecha:</strong> ${eventDate}</p>
+            <p style="margin: 5px 0;">📍 <strong>Lugar:</strong> ${eventLocation}</p>
           </div>
 
-          <div style="text-align: center; margin-top: 30px;">
-            <p style="margin-bottom: 20px; font-size: 14px; color: #64748b;">Puedes ver el estado de tu pedido haciendo clic abajo:</p>
-            <a href="${orderUrl}" 
-               style="background-color: #2563eb; color: white; padding: 12px 25px; text-decoration: none; border-radius: 5px; font-weight: bold; display: inline-block;">
-               Ver mi pedido
-            </a>
-          </div>
+          <p>Te recomendamos llegar 15 minutos antes del inicio. ¡Nos vemos pronto!</p>
         </div>
 
-        <div style="background-color: #f8fafc; color: #94a3b8; padding: 15px; text-align: center; font-size: 12px; border-top: 1px solid #e2e8f0;">
-          <p>© 2026 Mi Tienda Online. Todos los derechos reservados.</p>
+        <div style="background-color: #EDF2F7; color: #718096; padding: 15px; text-align: center; font-size: 12px;">
+          <p>Este es un correo automático, por favor no respondas a este mensaje.</p>
+          <p>© 2026 Plataforma de Eventos. Todos los derechos reservados.</p>
         </div>
       </div>
     `,
@@ -85,4 +47,4 @@ async function sendNewOrderEmail({ to, subject, code, customer, items, total }) 
   return transporter.sendMail(mailOptions);
 }
 
-module.exports = { sendNewOrderEmail };
+module.exports = { sendEventRegistrationEmail };

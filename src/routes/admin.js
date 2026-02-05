@@ -37,63 +37,8 @@ router.post("/auth/login", async (req, res, next) => {
 });
 
 
-// --- CRUD DE EVENTOS (ADMIN) ---
-
-// Crear evento
-router.post("/eventos", requireAuth, async (req, res, next) => {
-  try {
-    const { titulo, lugar, tematica, horario, sitiosDisponibles, material, orador, imagen_url } = req.body;
-    const [result] = await pool.execute(
-      `INSERT INTO eventos (titulo, lugar, tematica, horario, sitiosDisponibles, material, orador, imagen_url) 
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-      [titulo, lugar, tematica, horario, sitiosDisponibles, material, orador, imagen_url]
-    );
-    res.status(201).json({ id: result.insertId, message: "Evento creado" });
-  } catch (e) { next(e); }
-});
-
-// Cancelar evento (Admin)
-router.patch("/eventos/:id/cancelar", requireAuth, async (req, res, next) => {
-  try {
-    await pool.execute('UPDATE eventos SET estado = "cancelado" WHERE id = ?', [req.params.id]);
-    res.json({ message: "Evento cancelado exitosamente" });
-  } catch (e) { next(e); }
-});
-
-// --- INSCRIPCIONES (PÚBLICO) ---
 
 
-// Inscribirse (Sin sesión)
-router.post("/eventos/:id/inscribir", async (req, res, next) => {
-  const connection = await pool.getConnection();
-  try {
-    const { nombre, email } = req.body;
-    const eventoId = req.params.id;
-
-    await connection.beginTransaction();
-
-    // Bloquear fila para evitar sobrecupo
-    const [ev] = await connection.execute('SELECT sitiosDisponibles, estado FROM eventos WHERE id = ? FOR UPDATE', [eventoId]);
-
-    if (!ev.length || ev[0].estado !== 'activo') throw new Error("Evento no disponible");
-    if (ev[0].sitiosDisponibles <= 0) throw new Error("No hay cupos");
-
-    await connection.execute(
-      'INSERT INTO inscripciones (evento_id, nombre_usuario, email_usuario) VALUES (?, ?, ?)',
-      [eventoId, nombre, email]
-    );
-
-    await connection.execute('UPDATE eventos SET sitiosDisponibles = sitiosDisponibles - 1 WHERE id = ?', [eventoId]);
-
-    await connection.commit();
-    res.json({ message: "Inscripción exitosa" });
-  } catch (e) {
-    await connection.rollback();
-    res.status(400).json({ message: e.message });
-  } finally {
-    connection.release();
-  }
-});
 
 // Cancelar Inscripción (Regla de las 24 horas)
 router.delete("/inscripciones/:id", async (req, res, next) => {
@@ -123,6 +68,52 @@ router.delete("/inscripciones/:id", async (req, res, next) => {
 
     res.json({ message: "Inscripción cancelada y cupo liberado" });
   } catch (e) { next(e); }
+});
+
+// Obtener participantes de un evento específico
+router.get("/eventos/:id/participantes", async (req, res) => {
+  try {
+    const [rows] = await pool.execute(
+      `SELECT id_event_registration, user_fullname, user_email, user_phone, created_at 
+       FROM event_registration 
+       WHERE id_event_fk = ? 
+       ORDER BY created_at DESC`,
+      [req.params.id]
+    );
+    res.json(rows);
+  } catch (e) {
+    res.status(500).json({ message: "Error al obtener participantes" });
+  }
+});
+
+// Crear un nuevo evento (Ajustado a tus nombres de columna)
+router.post("/eventos", async (req, res) => {
+  try {
+    const { title, location, tematic, schedule, sites_availables, material, speaker, url_image } = req.body;
+    await pool.execute(
+      `INSERT INTO event (title, location, tematic, schedule, sites_availables, material, speaker, url_image, status) 
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'activo')`,
+      [title, location, tematic, schedule, sites_availables, material, speaker, url_image]
+    );
+    res.json({ message: "Evento creado con éxito" });
+  } catch (e) {
+    console.error(e);
+    res.status(400).json({ message: "Error al crear evento" });
+  }
+});
+
+// Cancelar evento
+router.patch("/eventos/:id/cancelar", async (req, res) => {
+  try {
+    // check before if have registrations
+    if (pool.execute('SELECT COUNT(*) AS count FROM event_registration WHERE id_event_fk = ?', [req.params.id])[0][0].count > 0) {
+      return res.status(400).json({ message: "No se puede cancelar el evento con inscripciones" });
+    }
+    await pool.execute('UPDATE event SET estado = "cancelado" WHERE id_event = ?', [req.params.id]);
+    res.json({ message: "Evento cancelado" });
+  } catch (e) {
+    res.status(400).json({ message: "No se pudo cancelar" });
+  }
 });
 
 

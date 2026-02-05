@@ -1,6 +1,7 @@
 const express = require("express");
 const { pool } = require("../db");
 const { createGuestOrder, getOrderByCode } = require("../services/orders.service");
+const { sendEventRegistrationEmail } = require("../utils/mailer")
 
 const router = express.Router();
 
@@ -107,5 +108,61 @@ router.get("/eventos", async (req, res, next) => {
   } catch (e) { next(e); }
 });
 
+
+router.post("/eventos/:id/inscribir", async (req, res) => {
+  const connection = await pool.getConnection();
+  try {
+    // 1. Extraer los datos (asegúrate de que coincidan con el frontend)
+    const { nombre, email, phone, id_user_fk } = req.body;
+    const eventoId = req.params.id;
+
+    await connection.beginTransaction();
+
+    // 2. Validar evento
+    const [ev] = await connection.execute(
+      'SELECT sites_availables, status, title, schedule, location FROM event WHERE id_event = ? FOR UPDATE',
+      [eventoId]
+    );
+
+    if (!ev.length) throw new Error("Evento no encontrado");
+    if (ev[0].status !== 'activo') throw new Error("El evento no está activo");
+    if (ev[0].sites_availables <= 0) throw new Error("No hay cupos disponibles");
+
+    // 3. INSERTAR CON TODOS LOS CAMPOS (Incluyendo phone)
+    await connection.execute(
+      `INSERT INTO event_registration 
+      (id_event_fk, id_user_fk, user_fullname, user_email, user_phone) 
+      VALUES (?, ?, ?, ?, ?)`,
+      [eventoId, id_user_fk || null, nombre, email, phone || null]
+    );
+
+    // 4. Actualizar cupos (Tabla 'event', no 'eventos')
+    await connection.execute(
+      'UPDATE event SET sites_availables = sites_availables - 1 WHERE id_event = ?',
+      [eventoId]
+    );
+
+    await connection.commit();
+
+    // 5. Envío de correo (opcional, pero no bloquea)
+    // await sendEventRegistrationEmail(...);
+    await sendEventRegistrationEmail({
+      to: email,
+      userName: nombre,
+      eventName: ev[0].title,
+      eventDate: ev[0].schedule,
+      eventLocation: ev[0].location
+    });
+
+    res.json({ message: "Inscripción exitosa" });
+
+  } catch (e) {
+    await connection.rollback();
+    console.error("Error en DB:", e.message);
+    res.status(400).json({ message: e.message }); // Este es el 400 que estás viendo
+  } finally {
+    connection.release();
+  }
+});
 
 module.exports = router;

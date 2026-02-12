@@ -4,8 +4,14 @@ const jwt = require("jsonwebtoken");
 const { pool } = require("../db");
 const { JWT_SECRET } = require("../config");
 const { requireAuth } = require("../middleware/auth");
+const multer = require("multer");
 
 const router = express.Router();
+
+const storage = multer.memoryStorage();
+const upload = multer({ storage });
+
+
 
 
 
@@ -115,6 +121,57 @@ router.patch("/eventos/:id/cancelar", async (req, res) => {
     res.status(400).json({ message: "No se pudo cancelar" });
   }
 });
+
+
+
+// Libros
+router.post("/books", requireAuth, upload.single("image"), async (req, res) => {
+  const { name, description, category, price } = req.body;
+
+  // Convertimos el Buffer a un string Base64 con el prefijo de imagen
+  const base64Image = `data:${req.file.mimetype};base64,${req.file.buffer.toString('base64')}`;
+
+  await pool.execute(
+    "INSERT INTO book (name, description, category, price, image) VALUES (?, ?, ?, ?, ?)",
+    [name, description, category, price, base64Image]
+  );
+  res.json({ message: "Guardado como Base64" });
+});
+
+
+// --- UPDATE: Editar libro ---
+router.put("/books/:id", requireAuth, upload.single("image"), async (req, res, next) => {
+  try {
+    const { name, description, category, price } = req.body;
+    const { id } = req.params;
+
+    if (req.file) {
+      // Si sube una nueva imagen
+      await pool.execute(
+        "UPDATE book SET name=?, description=?, category=?, price=?, image=? WHERE id_book=?",
+        [name, description, category, price, req.file.buffer, id]
+      );
+    } else {
+      // Si solo actualiza datos de texto
+      await pool.execute(
+        "UPDATE book SET name=?, description=?, category=?, price=? WHERE id_book=?",
+        [name, description, category, price, id]
+      );
+    }
+    res.json({ message: "Libro actualizado" });
+  } catch (e) { next(e); }
+});
+
+// --- DELETE: Eliminar libro ---
+router.delete("/books/:id", requireAuth, async (req, res, next) => {
+  try {
+    await pool.execute("DELETE FROM book WHERE id_book = ?", [req.params.id]);
+    res.json({ message: "Libro eliminado" });
+  } catch (e) { next(e); }
+});
+
+
+
 
 
 module.exports = router;

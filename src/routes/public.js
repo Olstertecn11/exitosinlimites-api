@@ -165,4 +165,43 @@ router.post("/eventos/:id/inscribir", async (req, res) => {
   }
 });
 
+
+
+// LIBROS
+
+// --- READ: Obtener todos los libros ---
+router.get("/books", async (req, res, next) => {
+  try {
+    const [rows] = await pool.execute("SELECT id_book, name, description, category, price FROM book");
+    res.json(rows);
+  } catch (e) { next(e); }
+});
+
+
+router.get("/books/:id/image", async (req, res) => {
+  try {
+    const [rows] = await pool.execute("SELECT image FROM book WHERE id_book = ?", [req.params.id]);
+
+    if (!rows.length || !rows[0].image) return res.status(404).send("No image");
+
+    const base64Data = rows[0].image; // Esto es el string "data:image/png;base64,..."
+
+    // 1. Extraemos solo la parte de los datos (quitamos el prefijo 'data:image/png;base64,')
+    const base64Content = base64Data.split(",")[1];
+
+    // 2. Convertimos el string a un Buffer binario
+    const imgBuffer = Buffer.from(base64Content, 'base64');
+
+    // 3. Enviamos como archivo real
+    res.setHeader('Content-Type', 'image/png'); // O ajusta según tu formato
+    res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+    res.send(imgBuffer);
+
+  } catch (e) {
+    res.status(500).send("Error");
+  }
+});
+
+
+
 module.exports = router;

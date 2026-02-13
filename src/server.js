@@ -24,7 +24,8 @@ const allowList = [
   FRONTEND_ORIGIN,          // ej: https://tu-frontend.com
   "http://localhost:5173",  // Vite local
   "http://localhost:3000",
-  "https://www.nutrihome.store"
+  "https://www.nutrihome.store",
+  "https://exitosinlimites.vercel.app"
 ].filter(Boolean);
 
 app.use(
